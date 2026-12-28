@@ -1,0 +1,196 @@
+apiVersion : "apps/v1"
+kind: Deployment
+metadata:
+  name: pumpwood-crawler-apitube-app
+spec:
+  replicas: {replicas}
+  selector:
+    matchLabels:
+      type: app
+      endpoint: pumpwood-crawler-apitube-app
+      function: crawler-apitube
+  template:
+    metadata:
+      labels:
+        type: app
+        endpoint: pumpwood-crawler-apitube-app
+        function: crawler-apitube
+    spec:
+      imagePullSecrets:
+        - name: dockercfg
+      volumes:
+      - name: gcp--storage-key
+        secret:
+          secretName: gcp--storage-key
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchExpressions:
+              - key: function
+                operator: NotIn
+                values:
+                - system
+      containers:
+      - name: pumpwood-crawler-apitube
+        image: {repository}/pumpwood-crawler-apitube-app:{version}
+        imagePullPolicy: IfNotPresent
+        resources:
+          requests:
+            memory: "{requests_memory}"
+            cpu:  "{requests_cpu}"
+          limits:
+            memory: "{limits_memory}"
+            cpu:  "{limits_cpu}"
+        volumeMounts:
+          - name: gcp--storage-key
+            readOnly: true
+            mountPath: /etc/secrets
+        readinessProbe:
+          httpGet:
+            path: /health-check/pumpwood-crawler-apitube-app/
+            port: 5000
+        env:
+        - name: DEBUG
+          value: "{debug}"
+        - name: WORKERS_TIMEOUT
+          value: "{workers_timeout}"
+        - name: GRANIAN_WORKERS
+          value: "{n_workers}"
+        - name: CLOUD
+          value: "TRUE"
+
+        ###################
+        # DEFAULT CONFIGS #
+        - name: HASH_SALT
+          valueFrom:
+            secretKeyRef:
+              name: general-secrets
+              key: hash_salt
+        - name: PUMPWOOD_COMMUNICATION__CRYPTO_FERNET_KEY
+          valueFrom:
+            secretKeyRef:
+              name: general-secrets
+              key: crypto_fernet_key
+
+        # Database
+        - name: PGSSLMODE
+          value: "allow"
+        - name: DB_DIALECT
+          value: "postgresql"
+        - name: DB_DRIVER
+          value: "psycopg2"
+        - name: DB_USERNAME
+          value: {db_username}
+        - name: DB_HOST
+          value: {db_host}
+        - name: DB_PORT
+          value: "{db_port}"
+        - name: DB_DATABASE
+          value: {db_database}
+        - name: DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: pumpwood-crawler-apitube
+              key: db_password
+
+        # RABBITMQ
+        - name: RABBITMQ_USERNAME
+          value: "pumpwood"
+        - name: RABBITMQ_HOST
+          value: "rabbitmq-main"
+        - name: RABBITMQ_PORT
+          value: "5672"
+        - name: RABBITMQ_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: rabbitmq-main-secrets
+              key: password
+
+        # Microservice
+        - name: MICROSERVICE_NAME
+          value: microservice--crawler-apitube
+        - name: MICROSERVICE_NOLOGIN_NAME
+          value: microservice--crawler-apitube__nologin
+        - name: MICROSERVICE_URL
+          value: "http://load-balancer:8000/"
+        - name: MICROSERVICE_USERNAME
+          value: microservice--crawler-apitube
+        - name: MICROSERVICE_SSL
+          value: "False"
+        - name: MICROSERVICE_PASSWORD
+          valueFrom:
+              secretKeyRef:
+                name: pumpwood-crawler-apitube
+                key: microservice_password
+
+        # APITube (app fallbacks / local dev parity)
+        - name: TEST_API_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: pumpwood-crawler-apitube
+              key: api_tube_access_token
+
+        # Kong
+        - name: SERVICE_URL
+          value: "http://pumpwood-crawler-apitube-app:5000/"
+        - name: API_GATEWAY_URL
+          value: "http://load-balancer:8001/"
+
+        ###########
+        # STORAGE #
+        - name: STORAGE_BASE_PATH
+          value: "crawler_apitube"
+        - name: STORAGE_BUCKET_NAME
+          valueFrom:
+            configMapKeyRef:
+              name: storage
+              key: bucket_name
+        - name: STORAGE_TYPE
+          valueFrom:
+            configMapKeyRef:
+              name: storage
+              key: storage_type
+
+        # GCP
+        - name: GOOGLE_APPLICATION_CREDENTIALS
+          value: "/etc/secrets/key-storage.json"
+        # AZURE
+        - name: AZURE_STORAGE_CONNECTION_STRING
+          valueFrom:
+            secretKeyRef:
+              name: azure--storage-key
+              key: azure_storage_connection_string
+        # AWS
+        - name: AWS_ACCESS_KEY_ID
+          valueFrom:
+            secretKeyRef:
+              name: aws--storage-key
+              key: aws_access_key_id
+              optional: true
+        - name: AWS_SECRET_ACCESS_KEY
+          valueFrom:
+            secretKeyRef:
+              name: aws--storage-key
+              key: aws_secret_access_key
+              optional: true
+        ports:
+        - containerPort: 5000
+---
+apiVersion : "v1"
+kind: Service
+metadata:
+  name: pumpwood-crawler-apitube-app
+  labels:
+    type: app
+    endpoint: pumpwood-crawler-apitube-app
+    function: crawler-apitube
+spec:
+  type: ClusterIP
+  ports:
+    - port: 5000
+      targetPort: 5000
+  selector:
+    type: app
+    endpoint: pumpwood-crawler-apitube-app
+    function: crawler-apitube

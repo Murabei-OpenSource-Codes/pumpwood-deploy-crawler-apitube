@@ -1,0 +1,116 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pumpwood-crawler-apitube-worker
+spec:
+  replicas: {replicas}
+  selector:
+    matchLabels:
+      type: worker
+      endpoint: pumpwood-crawler-apitube-app
+      function: apitube-news
+  template:
+    metadata:
+      labels:
+          type: worker
+          endpoint: pumpwood-crawler-apitube-app
+          function: apitube-news
+    spec:
+      imagePullSecrets:
+        - name: dockercfg
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchExpressions:
+              - key: function
+                operator: NotIn
+                values:
+                - system
+      containers:
+      - name: pumpwood-crawler-apitube-worker
+        image: {repository}/pumpwood-crawler-apitube-worker:{version}
+        imagePullPolicy: IfNotPresent
+        resources:
+          requests:
+            memory: "{requests_memory}"
+            cpu:  "{requests_cpu}"
+          limits:
+            memory: "{limits_memory}"
+            cpu:  "{limits_cpu}"
+        env:
+        - name: DEBUG
+          value: "{debug}"
+
+        ###################
+        # DEFAULT CONFIGS #
+        - name: HASH_SALT
+          valueFrom:
+            secretKeyRef:
+              name: general-secrets
+              key: hash_salt
+        - name: PUMPWOOD_COMMUNICATION__CRYPTO_FERNET_KEY
+          valueFrom:
+            secretKeyRef:
+              name: general-secrets
+              key: crypto_fernet_key
+
+        # Database
+        - name: PGSSLMODE
+          value: "allow"
+        - name: DB_DIALECT
+          value: "postgresql"
+        - name: DB_USERNAME
+          value: {db_username}
+        - name: DB_HOST
+          value: {db_host}
+        - name: DB_PORT
+          value: "{db_port}"
+        - name: DB_DATABASE
+          value: {db_database}
+        - name: DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: pumpwood-crawler-apitube
+              key: db_password
+
+        # RabbitMQ
+        - name: RABBITMQ_USERNAME
+          value: "pumpwood"
+        - name: RABBITMQ_HOST
+          value: "rabbitmq-main"
+        - name: RABBITMQ_PORT
+          value: "5672"
+        - name: RABBITMQ_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: rabbitmq-main-secrets
+              key: password
+
+        # Microservice
+        - name: MICROSERVICE_NAME
+          value: microservice--crawler-apitube
+        - name: MICROSERVICE_URL
+          value: "http://load-balancer:8000/"
+        - name: AUTH_SERVER
+          value: "http://load-balancer:8000/"
+        - name: MICROSERVICE_USERNAME
+          value: microservice--crawler-apitube
+        - name: MICROSERVICE_SSL
+          value: "False"
+        - name: MICROSERVICE_PASSWORD
+          valueFrom:
+              secretKeyRef:
+                name: pumpwood-crawler-apitube
+                key: microservice_password
+
+        # APITube
+        - name: APITUBE_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: pumpwood-crawler-apitube
+              key: api_tube_access_token
+        - name: APITUBE__NEWS_PER_PAGE
+          value: "25"
+        - name: APITUBE__MAX_PAGES
+          value: "50"
